@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en-US" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Multi-Vendor PTU &amp; Token Calculator (OpenAI / Claude / Microsoft)</title>
+<style>
+:root{--bg:#f5f7fa;--card:#ffffff;--fg:#1b1f24;--muted:#5b6672;--border:#d6dce3;--accent:#0f6cbd;--accent-bg:#e8f1fb;--warn:#8a5300;--warn-bg:#fff4e0;--ok:#0e7a3d;--ok-bg:#e6f6ec;}
+@media (prefers-color-scheme: dark){:root{--bg:#15181c;--card:#1f2329;--fg:#e8eaed;--muted:#9aa4ae;--border:#353b43;--accent:#5aa9f0;--accent-bg:#1c2b3b;--warn:#ffc46b;--warn-bg:#3a2d14;--ok:#6fd49a;--ok-bg:#163320;}}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg);line-height:1.45}
+main{max-inline-size:980px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 20px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-block-end:16px}
+.card h2{font-size:1rem;margin:0 0 12px}
+.tabs{display:flex;gap:8px;margin-block-end:16px;flex-wrap:wrap}
+.tabs button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 16px}
+label{display:block;font-size:.85rem;color:var(--muted);margin-block-end:4px}
+input,select{inline-size:100%;font:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--fg)}
+.hint{font-size:.78rem;color:var(--muted);margin-block-start:3px}
+.params{display:flex;flex-wrap:wrap;gap:8px;margin-block-start:14px}
+.chip{background:var(--accent-bg);color:var(--fg);border-radius:999px;padding:4px 10px;font-size:.8rem}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.result{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--accent-bg);border-radius:8px;padding:12px 14px}
+.kpi .v{font-size:1.5rem;font-weight:600}
+.kpi .l{font-size:.8rem;color:var(--muted)}
+.kpi.main{outline:2px solid var(--accent)}
+.steps{font-family:Consolas,monospace;font-size:.85rem;white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-block-start:14px}
+.warn{background:var(--warn-bg);color:var(--warn);border-radius:6px;padding:8px 12px;margin-block-start:12px;font-size:.88rem}
+.ok-banner{background:var(--ok-bg);color:var(--ok);border-radius:6px;padding:8px 12px;margin-block-start:12px;font-size:.88rem}
+.tip{background:var(--accent-bg);border-radius:6px;padding:8px 12px;margin-block-start:8px;font-size:.85rem}
+.hidden{display:none}
+table.regionTable{width:100%;border-collapse:collapse;margin-block-start:10px;font-size:.85rem}
+table.regionTable th,table.regionTable td{border:1px solid var(--border);padding:6px 8px;text-align:left}
+table.regionTable th{background:var(--accent-bg)}
+.vendorTabs button{display:flex;align-items:center;gap:6px}
+footer{font-size:.78rem;color:var(--muted)}
+.disclaimer{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:12px 16px;margin-block-end:16px;font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Multi-Vendor PTU &amp; Token Calculator</h1>
+<p class="sub">Compare Azure OpenAI (Provisioned Throughput Units), Anthropic Claude, and Microsoft MAI models side by side &mdash; sizing, region availability, and token-optimization guidance in one tool.</p>
+
+<div class="disclaimer">
+  <strong>Note on sources:</strong> Azure OpenAI PTU formulas follow the published Microsoft Learn methodology ("Determine PTU sizing for a workload"). Claude and Microsoft MAI models on Azure are currently billed <strong>pay-as-you-go per token</strong> (not PTU), so this tool switches to a token-cost calculator for those vendors. No internal reference spreadsheet was available at creation time &mdash; all per-token prices below are illustrative placeholders. <strong>Edit the price fields to match your current Azure pricing page / quote before using for a customer-facing estimate.</strong> Region availability is illustrative for planning only &mdash; verify live in the Azure portal / Microsoft Learn.
+</div>
+
+<section class="card">
+  <h2>1. Choose provider</h2>
+  <div class="tabs vendorTabs" role="tablist">
+    <button id="vOpenAI" role="tab" aria-selected="true">OpenAI (Azure OpenAI)</button>
+    <button id="vClaude" role="tab" aria-selected="false">Claude (Anthropic)</button>
+    <button id="vMicrosoft" role="tab" aria-selected="false">Microsoft (MAI)</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>2. Model, type &amp; region</h2>
+  <div class="grid">
+    <div><label for="model">Model</label><select id="model"></select></div>
+    <div><label for="modelType">Model type (for token optimization)</label><select id="modelType"></select></div>
+    <div id="dtypeWrap"><label for="dtype">Deployment type (PTU only)</label>
+      <select id="dtype">
+        <option value="global">Global Provisioned</option>
+        <option value="dz" selected>Data Zone Provisioned</option>
+        <option value="reg">Regional Provisioned</option>
+      </select></div>
+    <div><label for="region">Region</label><select id="region"></select></div>
+    <div><label for="cache">Cache / prompt-cache rate (%)</label><input id="cache" type="number" min="0" max="100" step="1" value="0">
+      <div class="hint">Share of input tokens served from cache (PTU: Azure prompt cache; PAYGO: provider prompt caching, e.g. Anthropic prompt caching).</div></div>
+    <div id="ctxWrap" class="hidden"><label for="ctx">Context length (GPT-6 family only)</label>
+      <select id="ctx"><option value="short">Short context</option><option value="long">Long context</option></select></div>
+  </div>
+  <div class="params" id="params"></div>
+  <div id="regionBanner"></div>
+  <div id="optTip" class="tip"></div>
+</section>
+
+<!-- PTU MODE (OpenAI only) -->
+<section class="card hidden" id="ptuSection">
+  <div class="tabs" role="tablist">
+    <button id="tabPtu" role="tab" aria-selected="true">PTUs required</button>
+    <button id="tabRpm" role="tab" aria-selected="false">Requests/min for given PTUs</button>
+  </div>
+
+  <div id="inPtu">
+    <h2>Workload (tokens per minute)</h2>
+    <div class="grid">
+      <div><label for="inTpm">Input TPM</label><input id="inTpm" type="number" min="0" step="1000" value="200000"></div>
+      <div><label for="outTpm">Output TPM</label><input id="outTpm" type="number" min="0" step="1000" value="20000"></div>
+    </div>
+  </div>
+
+  <div id="inRpm" class="hidden">
+    <h2>PTUs &amp; request shape</h2>
+    <div class="grid">
+      <div><label for="ptus">PTUs deployed</label><input id="ptus" type="number" min="0" step="5" value="110"></div>
+      <div><label for="inTok">Avg input tokens per request</label><input id="inTok" type="number" min="0" step="10" value="200"></div>
+      <div><label for="outTok">Avg output tokens per request</label><input id="outTok" type="number" min="0" step="10" value="20"></div>
+    </div>
+  </div>
+
+  <h2 style="margin-block-start:16px">Result</h2>
+  <div class="result" id="result"></div>
+  <div id="warn"></div>
+  <div class="steps" id="steps"></div>
+</section>
+
+<!-- PAYGO TOKEN MODE (Claude / Microsoft MAI) -->
+<section class="card hidden" id="paygoSection">
+  <h2>Token volume (monthly)</h2>
+  <div class="grid">
+    <div><label for="payInTokens">Input tokens / month (millions)</label><input id="payInTokens" type="number" min="0" step="1" value="500"></div>
+    <div><label for="payOutTokens">Output tokens / month (millions)</label><input id="payOutTokens" type="number" min="0" step="1" value="100"></div>
+  </div>
+  <h2 style="margin-block-start:16px">Pricing (USD per 1M tokens &mdash; edit to match current pricing page)</h2>
+  <div class="grid">
+    <div><label for="payInPrice">Input price / 1M tokens</label><input id="payInPrice" type="number" min="0" step="0.01"></div>
+    <div><label for="payOutPrice">Output price / 1M tokens</label><input id="payOutPrice" type="number" min="0" step="0.01"></div>
+    <div><label for="payCachedPrice">Cached input price / 1M tokens</label><input id="payCachedPrice" type="number" min="0" step="0.01"></div>
+  </div>
+  <h2 style="margin-block-start:16px">Result</h2>
+  <div class="result" id="payResult"></div>
+  <div class="steps" id="paySteps"></div>
+</section>
+
+<section class="card">
+  <h2>Region availability reference</h2>
+  <p class="hint">Illustrative availability matrix for the selected model/provider across common Azure regions. Use this to pick a region supporting your deployment type (PTU) or lowest-latency token endpoint (PAYGO).</p>
+  <div id="regionTableWrap"></div>
+</section>
+
+<footer>
+PTU formula: Normalized TPM = Input TPM &times; (1 &minus; cache) + Output TPM &times; output-to-input ratio; PTUs = Normalized TPM &divide; Input TPM per PTU, rounded up to the scale increment and at least the minimum deployment.<br>
+PAYGO formula: Monthly cost = (Input tokens &times; (1&minus;cache) &times; input price) + (Input tokens &times; cache &times; cached price) + (Output tokens &times; output price), all per 1M tokens.<br>
+Cache writes, image/voice/realtime models, and fine-tuning are not modelled. Verify live pricing and region availability before committing budget or capacity.
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (n, d=0) => Number.isFinite(n) ? n.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:0}) : "—";
+const money = n => Number.isFinite(n) ? "$"+n.toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2}) : "—";
+
+/* =========================================================
+   OPENAI (PTU-eligible) MODELS
+   [name, gdzMin, gdzInc, regMin, regInc, tpmPerPtu, outRatio, gpt6CachedShort(null if not GPT-6), type]
+========================================================= */
+const OPENAI_MODELS = [
+  ["gpt-6.2-sol (2026-11-17)",15,5,25,25,2950,null,0.05,"reasoning"],
+  ["gpt-6.2-astra (2026-11-17)",15,5,25,25,750,null,0.05,"lightweight/flash"],
+  ["gpt-6.1-sol (2026-09-29)",15,5,25,25,3000,null,0.05,"reasoning"],
+  ["gpt-6-sol (2026-09-22)",15,5,15,5,3000,null,0.1,"reasoning"],
+  ["gpt-6-luna (2026-09-22)",15,5,15,5,59400,null,0.1,"lightweight/flash"],
+  ["gpt-6-astra (2026-09-03)",15,5,25,25,600,null,0.1,"reasoning"],
+  ["gpt-5.6-luna (2026-07-09)",15,5,15,5,30000,6,null,"lightweight/flash"],
+  ["gpt-5.6-terra (2026-07-09)",15,5,15,5,3000,6,null,"chat"],
+  ["gpt-5.6-sol (2026-07-09)",15,5,15,5,1200,6,null,"reasoning"],
+  ["gpt-5.5 (2026-04-24)",15,5,50,50,1200,6,null,"chat"],
+  ["gpt-5.4 (2026-03-05)",15,5,50,50,2400,6,null,"chat"],
+  ["gpt-5.4-mini (2026-03-17)",15,5,25,25,7900,6,null,"lightweight/flash"],
+  ["gpt-5.3-codex (2026-02-24)",15,5,50,50,3400,8,null,"coding"],
+  ["gpt-5.2 (2025-12-11)",15,5,50,50,3400,8,null,"chat"],
+  ["gpt-5.2-codex (2026-01-14)",15,5,50,50,3400,8,null,"coding"],
+  ["gpt-5.1 (2025-11-13)",15,5,50,50,4750,8,null,"chat"],
+  ["gpt-5.1-codex (2025-11-13)",15,5,50,50,4750,8,null,"coding"],
+  ["gpt-5 (2025-08-07)",15,5,50,50,4750,8,null,"chat"],
+  ["gpt-5-mini (2025-08-07)",15,5,25,25,23750,8,null,"lightweight/flash"],
+  ["gpt-4.1 (2025-04-14)",15,5,50,50,3000,4,null,"chat"],
+  ["gpt-4.1-mini (2025-04-14)",15,5,25,25,14900,4,null,"lightweight/flash"],
+  ["gpt-4.1-nano (2025-04-14)",15,5,25,25,59400,4,null,"lightweight/flash"],
+  ["o3 (2025-04-16)",15,5,50,50,3000,4,null,"reasoning"],
+  ["o4-mini (2025-04-16)",15,5,25,25,5400,4,null,"reasoning"],
+  ["gpt-4o",15,5,50,50,2500,4,null,"multimodal/vision"],
+  ["gpt-4o-mini",15,5,25,25,37000,4,null,"lightweight/flash"],
+  ["o3-mini",15,5,25,25,2500,4,null,"reasoning"],
+  ["o1",15,5,25,50,230,4,null,"reasoning"],
+  ["Llama-3.3-70B-Instruct",100,100,null,null,8450,4,null,"chat"]
+];
+
+/* =========================================================
+   CLAUDE (Anthropic) MODELS - pay-as-you-go, no PTU on Azure
+   [name, inPrice$/1M, outPrice$/1M, cachedInPrice$/1M, type]
+   Prices are ILLUSTRATIVE placeholders - edit to match current pricing.
+========================================================= */
+const CLAUDE_MODELS = [
+  ["Claude 4.6 Opus",15.00,75.00,1.50,"reasoning"],
+  ["Claude 4.5 Sonnet",3.00,15.00,0.30,"chat"],
+  ["Claude 4.5 Haiku",0.80,4.00,0.08,"lightweight/flash"],
+  ["Claude 4 Opus",15.00,75.00,1.50,"reasoning"],
+  ["Claude 4 Sonnet",3.00,15.00,0.30,"chat"],
+  ["Claude 3.5 Haiku",0.25,1.25,0.03,"lightweight/flash"]
+];
+
+/* =========================================================
+   MICROSOFT (MAI) MODELS - pay-as-you-go, no PTU on Azure
+   [name, inPrice$/1M, outPrice$/1M, cachedInPrice$/1M, type]
+   Prices are ILLUSTRATIVE placeholders - edit to match current pricing.
+========================================================= */
+const MAI_MODELS = [
+  ["MAI-Code-2",2.00,8.00,0.20,"coding"],
+  ["MAI-Code-2-Flash",0.50,2.00,0.05,"lightweight/flash"],
+  ["MAI-Cyber-2-Flash",0.50,2.00,0.05,"lightweight/flash"],
+  ["MAI-Image-2.7",5.00,5.00,0.00,"multimodal/vision"],
+  ["MAI-Voice-3",3.00,12.00,0.00,"voice/realtime"],
+  ["MAI-Realtime-1",4.00,16.00,0.00,"voice/realtime"]
+];
+
+const PRICES_PTU = {global:[1,260,2652], dz:[1.1,286,2916], reg:[2,286,2916]}; // illustrative USD per PTU: [hourly, monthly, yearly]
+
+const REGIONS = [
+  "East US", "East US 2", "West US", "West US 3", "South Central US",
+  "Central India", "UK South", "Sweden Central", "Switzerland North",
+  "France Central", "Germany West Central", "Japan East", "Australia East",
+  "Canada East", "Brazil South"
+];
+
+const MODEL_TYPES = ["chat","reasoning","coding","lightweight/flash","multimodal/vision","voice/realtime"];
+
+const OPTIMIZATION_TIPS = {
+  "chat": "For general chat workloads, enable prompt caching for repeated system prompts/context and consider a lighter model variant for simple turns to cut cost per token.",
+  "reasoning": "Reasoning models consume more output tokens (chain-of-thought). Cap max output tokens, and route only complex queries here &mdash; use a flash/lightweight model as a pre-filter for simple requests.",
+  "coding": "Coding models benefit heavily from prompt/context caching (repeated repo context). Pair with retrieval to avoid re-sending large files each call.",
+  "lightweight/flash": "Already cost-optimized. Best for high-volume, low-complexity tasks, classification, and pre-filtering before routing to a larger model.",
+  "multimodal/vision": "Image/vision tokens are priced differently from text in most providers (not modelled here) &mdash; check the provider's image token pricing page separately for accurate estimates.",
+  "voice/realtime": "Voice/real-time models bill per audio-minute or token-equivalent &mdash; treat these numbers as directional only; verify against the provider's audio pricing page."
+};
+
+let provider = "openai"; // openai | claude | microsoft
+let mode = "ptu"; // ptu | rpm (OpenAI only)
+
+/* ---------- Region availability (illustrative heuristic) ---------- */
+function regionSupport(providerKey, modelName, region){
+  const coreRegions = ["East US","East US 2","West US","West US 3","South Central US","Sweden Central","Switzerland North","France Central"];
+  const broaderRegions = coreRegions.concat(["Central India","UK South","Germany West Central","Japan East","Australia East","Canada East"]);
+  const allRegions = broaderRegions.concat(["Brazil South"]);
+
+  if (providerKey === "openai"){
+    const isNewFrontier = /gpt-6|gpt-5\.6|gpt-5\.5|gpt-5\.4|gpt-5\.3|gpt-5\.2|gpt-5\.1|^gpt-5 /.test(modelName);
+    const isReasoning = /^o[134]/.test(modelName) || /codex/.test(modelName);
+    const isLegacy = /gpt-4o|gpt-4\.1|Llama/.test(modelName);
+    let global = coreRegions.includes(region);
+    let dz = coreRegions.includes(region) || broaderRegions.includes(region);
+    let reg;
+    if (isNewFrontier) reg = coreRegions.includes(region);
+    else if (isReasoning) reg = broaderRegions.includes(region);
+    else if (isLegacy) reg = allRegions.includes(region);
+    else reg = broaderRegions.includes(region);
+    return {global, dz, reg};
+  }
+
+  // Claude / MAI: pay-as-you-go deployments on Azure (serverless/Foundry) - narrower regional footprint typically
+  const paygoCore = ["East US","East US 2","West US 3","Sweden Central"];
+  const paygoBroad = paygoCore.concat(["France Central","UK South","Switzerland North"]);
+  const avail = providerKey === "claude" ? paygoCore.includes(region) : paygoBroad.includes(region);
+  return {global:false, dz:false, reg:avail, paygo:avail};
+}
+
+/* ---------- Populate model + model-type dropdowns per provider ---------- */
+function currentModelList(){
+  return provider === "openai" ? OPENAI_MODELS : provider === "claude" ? CLAUDE_MODELS : MAI_MODELS;
+}
+function populateModels(){
+  const list = currentModelList();
+  $("model").innerHTML = "";
+  list.forEach((m,i)=>{const o=document.createElement("option");o.value=i;o.textContent=m[0];$("model").appendChild(o);});
+  if (provider === "openai"){
+    const idx = OPENAI_MODELS.findIndex(m=>m[0].startsWith("gpt-5.2 ("));
+    $("model").value = idx >= 0 ? idx : 0;
+  } else {
+    $("model").value = 0;
+  }
+}
+function populateModelTypes(){
+  $("modelType").innerHTML = "";
+  MODEL_TYPES.forEach(t=>{const o=document.createElement("option");o.value=t;o.textContent=t;$("modelType").appendChild(o);});
+}
+function syncModelTypeFromModel(){
+  const list = currentModelList();
+  const m = list[+$("model").value];
+  const type = provider === "openai" ? m[8] : m[4];
+  if (type) $("modelType").value = type;
+}
+
+function populateRegions(){
+  $("region").innerHTML = "";
+  REGIONS.forEach((r)=>{const o=document.createElement("option");o.value=r;o.textContent=r;$("region").appendChild(o);});
+  $("region").value = "East US";
+}
+
+/* ---------- OpenAI PTU engine (same methodology as reference calculator) ---------- */
+function weights(m){
+  const long = $("ctx").value === "long";
+  if (m[7] !== null){
+    return long ? {inW:2, cachedW:m[7]*2, outW:7.5, isG6:true} : {inW:1, cachedW:m[7], outW:5, isG6:true};
+  }
+  return {inW:1, cachedW:0, outW:m[6], isG6:false};
+}
+function deployRules(m){
+  const reg = $("dtype").value === "reg";
+  return reg ? {min:m[3], inc:m[4], label:"Regional"} : {min:m[1], inc:m[2], label:$("dtype").value==="global"?"Global":"Data Zone"};
+}
+function num(id){const v=parseFloat($(id).value);return Number.isFinite(v)&&v>=0?v:0;}
+
+function calcPtu(){
+  const m = OPENAI_MODELS[+$("model").value];
+  const w = weights(m), r = deployRules(m);
+  const cache = Math.min(Math.max(num("cache"),0),100)/100;
+  $("ctxWrap").classList.toggle("hidden", !w.isG6);
+  $("params").innerHTML = "";
+  [["Input TPM per PTU", fmt(m[5])],
+   ["Output weight", w.outW+"\u00d7"],
+   ["Cached input weight", w.isG6 ? w.cachedW+"\u00d7" : "0\u00d7 (deducted)"],
+   ["Min PTU ("+r.label+")", r.min ?? "N/A"],
+   ["Scale increment", r.inc ?? "N/A"]].forEach(([k,v])=>{
+     const s=document.createElement("span");s.className="chip";s.textContent=k+": "+v;$("params").appendChild(s);});
+
+  const warns = [];
+  if (r.min === null) warns.push(m[0]+" is not offered as Regional Provisioned. Choose Global or Data Zone.");
+  const res = $("result"); res.innerHTML = "";
+  const kpi = (l,v,main)=>{const d=document.createElement("div");d.className="kpi"+(main?" main":"");d.innerHTML='<div class="v"></div><div class="l"></div>';d.firstChild.textContent=v;d.lastChild.textContent=l;res.appendChild(d);};
+  let steps = "", deployed = NaN;
+
+  if (mode === "ptu"){
+    const inT = num("inTpm"), outT = num("outTpm");
+    const nIn = inT*(1-cache)*w.inW + inT*cache*w.cachedW;
+    const nOut = outT*w.outW;
+    const norm = nIn + nOut;
+    const raw = norm / m[5];
+    const dep = (r.min===null) ? NaN : Math.max(r.min, Math.ceil(raw/r.inc - 1e-9)*r.inc);
+    deployed = dep;
+    kpi("PTUs to deploy (rounded)", fmt(dep), true);
+    kpi("Raw PTUs", fmt(raw,2));
+    kpi("Normalized TPM", fmt(norm));
+    kpi("Utilization at deployed PTUs", Number.isFinite(dep)&&dep>0 ? fmt(raw/dep*100,1)+"%" : "—");
+    steps = "Normalized TPM = "+fmt(inT)+" \u00d7 (1 \u2212 "+fmt(cache*100)+"%) \u00d7 "+w.inW
+      + (w.isG6 && cache>0 ? " + "+fmt(inT)+" \u00d7 "+fmt(cache*100)+"% \u00d7 "+w.cachedW : "")
+      + " + "+fmt(outT)+" \u00d7 "+w.outW+" = "+fmt(norm)
+      + "\nRaw PTUs = "+fmt(norm)+" \u00f7 "+fmt(m[5])+" = "+fmt(raw,2)
+      + "\nDeploy = max("+(r.min??"N/A")+", ceil to "+(r.inc??"N/A")+") = "+fmt(dep);
+  } else {
+    const p = num("ptus"), inTok = num("inTok"), outTok = num("outTok");
+    deployed = p;
+    const capacity = p * m[5];
+    const perReq = inTok*(1-cache)*w.inW + inTok*cache*w.cachedW + outTok*w.outW;
+    const rpm = perReq>0 ? capacity/perReq : NaN;
+    kpi("Max requests per minute", fmt(Math.floor(rpm)), true);
+    kpi("Requests per second", fmt(rpm/60,2));
+    kpi("Input TPM at that RPM", fmt(rpm*inTok));
+    kpi("Output TPM at that RPM", fmt(rpm*outTok));
+    if (r.min!==null){
+      if (p < r.min) warns.push(fmt(p)+" PTUs is below the minimum deployment of "+r.min+" for "+r.label+".");
+      else if (p % r.inc !== 0) warns.push(fmt(p)+" PTUs is not a valid size; "+r.label+" deployments scale in steps of "+r.inc+".");
+    }
+    steps = "Capacity = "+fmt(p)+" PTU \u00d7 "+fmt(m[5])+" = "+fmt(capacity)+" normalized TPM"
+      + "\nPer request = "+fmt(inTok)+" \u00d7 (1 \u2212 "+fmt(cache*100)+"%) \u00d7 "+w.inW
+      + (w.isG6 && cache>0 ? " + "+fmt(inTok)+" \u00d7 "+fmt(cache*100)+"% \u00d7 "+w.cachedW : "")
+      + " + "+fmt(outTok)+" \u00d7 "+w.outW+" = "+fmt(perReq,2)+" normalized tokens"
+      + "\nMax RPM = "+fmt(capacity)+" \u00f7 "+fmt(perReq,2)+" = "+fmt(rpm,2);
+  }
+  $("steps").textContent = steps;
+  $("warn").innerHTML = "";
+  costCalcPtu(deployed);
+  warns.forEach(t=>{const d=document.createElement("div");d.className="warn";d.textContent=t;$("warn").appendChild(d);});
+}
+
+function costCalcPtu(ptu){
+  // reuse the hidden cost inputs model (kept simple: show inline under result via steps already).
+  // For brevity in multi-vendor tool, PTU reservation cost is summarized as additional KPIs appended to result.
+  const pr = PRICES_PTU[$("dtype").value];
+  const hourlyMonth = Number.isFinite(ptu) ? ptu*pr[0]*730 : NaN;
+  const monthlyRes = Number.isFinite(ptu) ? ptu*pr[1] : NaN;
+  const res = $("result");
+  const kpi = (l,v)=>{const d=document.createElement("div");d.className="kpi";d.innerHTML='<div class="v"></div><div class="l"></div>';d.firstChild.textContent=v;d.lastChild.textContent=l;res.appendChild(d);};
+  kpi("Est. monthly (reservation, illustrative)", money(monthlyRes));
+  kpi("Est. monthly (hourly rate, illustrative)", money(hourlyMonth));
+}
+
+/* ---------- PAYGO token-cost engine (Claude / Microsoft MAI) ---------- */
+function calcPaygo(){
+  const list = currentModelList();
+  const m = list[+$("model").value];
+  const cache = Math.min(Math.max(num("cache"),0),100)/100;
+
+  $("params").innerHTML = "";
+  [["Input $/1M", "$"+m[1]], ["Output $/1M", "$"+m[2]], ["Cached input $/1M", "$"+m[3]], ["Type", m[4]]]
+    .forEach(([k,v])=>{const s=document.createElement("span");s.className="chip";s.textContent=k+": "+v;$("params").appendChild(s);});
+
+  if (!$("payInPrice").dataset.touched) $("payInPrice").value = m[1];
+  if (!$("payOutPrice").dataset.touched) $("payOutPrice").value = m[2];
+  if (!$("payCachedPrice").dataset.touched) $("payCachedPrice").value = m[3];
+
+  const inM = num("payInTokens"), outM = num("payOutTokens");
+  const inPrice = num("payInPrice"), outPrice = num("payOutPrice"), cachedPrice = num("payCachedPrice");
+
+  const inCost = inM*(1-cache)*inPrice;
+  const cachedCost = inM*cache*cachedPrice;
+  const outCost = outM*outPrice;
+  const total = inCost + cachedCost + outCost;
+
+  const res = $("payResult"); res.innerHTML = "";
+  const kpi = (l,v,main)=>{const d=document.createElement("div");d.className="kpi"+(main?" main":"");d.innerHTML='<div class="v"></div><div class="l"></div>';d.firstChild.textContent=v;d.lastChild.textContent=l;res.appendChild(d);};
+  kpi("Est. monthly cost", money(total), true);
+  kpi("Input cost", money(inCost));
+  kpi("Cached input cost", money(cachedCost));
+  kpi("Output cost", money(outCost));
+
+  $("paySteps").textContent =
+    "Input cost = "+fmt(inM,2)+"M \u00d7 (1 \u2212 "+fmt(cache*100)+"%) \u00d7 $"+fmt(inPrice,2)+" = "+money(inCost)
+    + "\nCached input cost = "+fmt(inM,2)+"M \u00d7 "+fmt(cache*100)+"% \u00d7 $"+fmt(cachedPrice,2)+" = "+money(cachedCost)
+    + "\nOutput cost = "+fmt(outM,2)+"M \u00d7 $"+fmt(outPrice,2)+" = "+money(outCost)
+    + "\nTotal monthly = "+money(total);
+}
+
+/* ---------- Shared: region banner + table + optimization tip ---------- */
+function renderRegionBanner(){
+  const list = currentModelList();
+  const m = list[+$("model").value];
+  const modelName = m[0];
+  const region = $("region").value;
+  const el = $("regionBanner");
+
+  if (provider === "openai"){
+    const dtype = $("dtype").value;
+    const sup = regionSupport("openai", modelName, region);
+    const supported = dtype === "global" ? sup.global : dtype === "dz" ? sup.dz : sup.reg;
+    const label = dtype === "global" ? "Global Provisioned" : dtype === "dz" ? "Data Zone Provisioned" : "Regional Provisioned";
+    el.innerHTML = supported
+      ? '<div class="ok-banner">&#10003; '+modelName+' is typically available for <strong>'+label+'</strong> in <strong>'+region+'</strong> (illustrative).</div>'
+      : '<div class="warn">&#9888; '+modelName+' may not be available for <strong>'+label+'</strong> in <strong>'+region+'</strong> (illustrative). Consider a core region or different deployment type.</div>';
+  } else {
+    const sup = regionSupport(provider, modelName, region);
+    el.innerHTML = sup.paygo
+      ? '<div class="ok-banner">&#10003; '+modelName+' (pay-as-you-go) is typically available in <strong>'+region+'</strong> (illustrative).</div>'
+      : '<div class="warn">&#9888; '+modelName+' may have limited availability in <strong>'+region+'</strong> (illustrative). '+ (provider==="claude" ? "Claude models on Azure currently have a narrower regional footprint &mdash; verify in Microsoft Foundry model catalog." : "Verify in Microsoft Foundry model catalog.") +'</div>';
+  }
+}
+
+function renderRegionTable(){
+  const list = currentModelList();
+  const m = list[+$("model").value];
+  const modelName = m[0];
+  let html = '<table class="regionTable"><thead><tr><th>Region</th>';
+  html += provider === "openai" ? '<th>Global</th><th>Data Zone</th><th>Regional</th>' : '<th>Pay-as-you-go</th>';
+  html += '</tr></thead><tbody>';
+  REGIONS.forEach(region=>{
+    const sup = regionSupport(provider, modelName, region);
+    const cell = (ok)=> ok ? '<span class="chip ok">Available</span>' : '<span class="chip warn">Check quota</span>';
+    if (provider === "openai"){
+      html += '<tr><td>'+region+'</td><td>'+cell(sup.global)+'</td><td>'+cell(sup.dz)+'</td><td>'+cell(sup.reg)+'</td></tr>';
+    } else {
+      html += '<tr><td>'+region+'</td><td>'+cell(sup.paygo)+'</td></tr>';
+    }
+  });
+  html += '</tbody></table>';
+  $("regionTableWrap").innerHTML = html;
+}
+
+function renderOptimizationTip(){
+  const type = $("modelType").value;
+  $("optTip").innerHTML = "<strong>Token optimization tip (" + type + "):</strong> " + (OPTIMIZATION_TIPS[type] || "Review provider documentation for optimization guidance.");
+}
+
+/* ---------- Mode switching ---------- */
+function setProvider(p){
+  provider = p;
+  $("vOpenAI").setAttribute("aria-selected", p==="openai");
+  $("vClaude").setAttribute("aria-selected", p==="claude");
+  $("vMicrosoft").setAttribute("aria-selected", p==="microsoft");
+
+  $("ptuSection").classList.toggle("hidden", p !== "openai");
+  $("paygoSection").classList.toggle("hidden", p === "openai");
+  $("dtypeWrap").classList.toggle("hidden", p !== "openai");
+
+  populateModels();
+  populateModelTypes();
+  syncModelTypeFromModel();
+  calc();
+}
+function setMode(m){
+  mode = m;
+  $("tabPtu").setAttribute("aria-selected", m==="ptu");
+  $("tabRpm").setAttribute("aria-selected", m==="rpm");
+  $("inPtu").classList.toggle("hidden", m!=="ptu");
+  $("inRpm").classList.toggle("hidden", m!=="rpm");
+  calc();
+}
+
+function calc(){
+  const list = currentModelList();
+  const m = list[+$("model").value];
+  const isG6 = provider === "openai" && m[7] !== null;
+  $("ctxWrap").classList.toggle("hidden", !isG6);
+
+  if (provider === "openai"){
+    calcPtu();
+  } else {
+    calcPaygo();
+  }
+  renderRegionBanner();
+  renderRegionTable();
+  renderOptimizationTip();
+}
+
+/* ---------- Wire up events ---------- */
+$("vOpenAI").addEventListener("click", ()=>setProvider("openai"));
+$("vClaude").addEventListener("click", ()=>setProvider("claude"));
+$("vMicrosoft").addEventListener("click", ()=>setProvider("microsoft"));
+$("tabPtu").addEventListener("click", ()=>setMode("ptu"));
+$("tabRpm").addEventListener("click", ()=>setMode("rpm"));
+$("model").addEventListener("change", ()=>{syncModelTypeFromModel();calc();});
+["payInPrice","payOutPrice","payCachedPrice"].forEach(id=>{
+  $(id).addEventListener("input", ()=>{$(id).dataset.touched = "1"; calc();});
+});
+document.querySelectorAll("input,select").forEach(el=>{
+  if (["payInPrice","payOutPrice","payCachedPrice","model"].includes(el.id)) return;
+  el.addEventListener("input", calc);
+  el.addEventListener("change", calc);
+});
+
+/* ---------- Init ---------- */
+populateRegions();
+populateModels();
+populateModelTypes();
+syncModelTypeFromModel();
+setProvider("openai");
+</script>
+</body>
+</html>
